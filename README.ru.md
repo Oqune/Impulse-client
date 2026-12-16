@@ -129,9 +129,7 @@ cd Impulse-client
   пиров кешируются в Room с TTL 72 часа.
 - **Безопасное хранилище** — самостоятельный `SecureStorage.kt` на Android Keystore +
   AES-256-GCM (без зависимостей Tink/Gson).
-- **WebTransport**-символы (`android.net.http.*`, API 28+) предоставляются на этапе
-  компиляции локальным stub JAR (`app/libs/android-net-http-stub.jar`, `compileOnly`);
-  реализация в рантайме — из фреймворка устройства.
+- **WebTransport** использует библиотеки DitchOoM socket-http3 и socket-quic.
 - **16 KB page-size (Android 15+)**: сборка переписывает нативные `.so` в APK на
   16 KB ELF-выравнивание (`app/scripts/align16kb.py`), чтобы APK грузился на
   Android 15+. ABI `x86` включён для эмуляторов; QUIC там деградирует (нет x86 native lib) по дизайну.
@@ -168,3 +166,6 @@ build/parse Per-Recipient blob, полный цикл протокола без 
 ## Лицензия
 
 MIT — см. [LICENSE](LICENSE). Клиент и сервер предназначены для совместного использования.
+
+[Исследование корректности ML-KEM](docs/research/ml-kem/README.md) ·
+[Проверка криптопровайдера и лицензий](docs/audit/2026-12-16-maintenance.md)

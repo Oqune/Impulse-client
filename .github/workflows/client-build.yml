@@ -33,7 +33,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run unit tests (Test-Gate)
-        run: ./gradlew testDebugUnitTest lintDebug
+        run: ./gradlew testDebugUnitTest lintDebug assembleDebug
 
       - name: Restore signing keystore from secrets
         if: startsWith(github.ref, 'refs/tags/v')

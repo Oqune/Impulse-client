@@ -129,9 +129,7 @@ is requested on first QR scan. Signed release builds use the local
   keys are cached in Room with a 72-hour TTL.
 - **Secure storage** is a self-contained `SecureStorage.kt` on Android Keystore +
   AES-256-GCM (no Tink/Gson dependency).
-- **WebTransport** symbols (`android.net.http.*`, API 28+) are provided at
-  compile time by a local stub JAR (`app/libs/android-net-http-stub.jar`,
-  `compileOnly`); the runtime implementation comes from the device framework.
+- **WebTransport** uses DitchOoM socket-http3 and socket-quic.
 - **16 KB page-size (Android 15+)**: the build rewrites bundled native `.so`
   files to 16 KB ELF alignment (`app/scripts/align16kb.py`) so the APK loads on
   Android 15+ devices. ABI `x86` is included for emulators; QUIC degrades there
@@ -169,3 +167,6 @@ Per-Recipient blob build/parse, and a full protocol cycle simulated without a ne
 ## License
 
 MIT — see [LICENSE](LICENSE). Client and server are intended to be used together.
+
+[ML-KEM correctness research](docs/research/ml-kem/README.md) ·
+[Provider and license review](docs/audit/2026-12-16-maintenance.md)

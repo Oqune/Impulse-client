@@ -248,7 +248,7 @@ class ChatController(private val context: Context) {
             connectionGeneration
         }
         LogManager.i(TAG, "connect: server=${server.id} name='$name'")
-        // Key generation (ML-KEM + ML-DSA) can throw on some devices (e.g.
+        // Key generation (ML-KEM + Dilithium3) can throw on some devices (e.g.
         // BouncyCastle PQC provider unavailable). Catch it so the app shows an
         // error instead of crashing, and record the stack for diagnostics.
         try {
@@ -1708,7 +1708,7 @@ class ChatController(private val context: Context) {
             val kemFp = keyManager.fingerprintForBytes(frame.kemPublicKey)
             val dsaFp = keyManager.fingerprintForBytes(frame.dsaPublicKey)
 
-            // C1 (MITM defense, SPEC §1): verify the ML-DSA-65 attestation over
+            // C1 (MITM defense, SPEC §1): verify the Dilithium3 attestation over
             // (kemPub || dsaPub). The sender must prove ownership of the DSA
             // private key. We only trust a key if (a) it is brand-new TOFU, or
             // (b) it carries a valid signature from the ALREADY-KNOWN DSA key.

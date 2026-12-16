@@ -4,9 +4,8 @@ package com.example.impulse.transport
  * Binary wire protocol exchanged over the WebTransport bidirectional stream.
  *
  * Every frame starts with a single opcode byte. The server and client share the
- * same opcode table, so the server never sees any plaintext metadata: the
- * sender, message type, signatures and content are all encrypted inside the
- * [OP_DATA] payload (which itself is AES-256-GCM encrypted per-recipient).
+ * same opcode table, so the relay sees outer routing fields, lengths and timing.
+ * The inner message envelope is encrypted per recipient in [OP_DATA].
  *
  * Field encoding (little-endian):
  *  - u8   : 1 byte
@@ -354,7 +353,7 @@ object Protocol {
      * Build a combined KEM+DSA key-exchange frame (client→server, SPEC §4.1).
      * Wire: [0x31] [u32 inner_len][u32 kem_len][kem][u32 dsa_len][dsa]
      *        [u32 sig_len][sig]
-     * `signature` = ML-DSA-65 sign(dsaPriv, kemPub || dsaPub), computed by the
+     * `signature` = Dilithium3 sign(dsaPriv, kemPub || dsaPub), computed by the
      * caller via the key manager. It proves the sender owns the DSA private key,
      * defeating blind key substitution (C1). The receiver verifies `signature`
      * against the peer's (TOFU-pinned) DSA public key before trusting the keys.
@@ -396,7 +395,7 @@ object Protocol {
      * [com.example.impulse.ChatController] calls this with
      * `verify = { dsaPub, data, sig -> keyManager.verifyDsa(dsaPub, data, sig) }`.
      *
-     * The attestation is `ML-DSA-65 sign(dsaPriv, kemPub || dsaPub)`, proving the
+     * The attestation is `Dilithium3 sign(dsaPriv, kemPub || dsaPub)`, proving the
      * sender owns the DSA private key. A receiving client therefore:
      *  - if it has NEVER seen this peer's DSA key (`existingDsa == null`): trust
      *    on TOFU, but the UI must surface an out-of-band QR/pin confirmation
@@ -607,7 +606,7 @@ object Protocol {
     /**
      * Builds an inner envelope that additionally carries a client-generated
      * timestamp and nonce, both included in the signed canonical form. This
-     * binds the ML-DSA-65 signature to a per-message uniqueness token so a
+     * binds the Dilithium3 signature to a per-message uniqueness token so a
      * malicious relay cannot reorder or replay an old blob with new server
      * ids/timestamps (Bug: "no replay/ordering protection").
      *

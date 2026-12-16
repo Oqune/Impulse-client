@@ -13,7 +13,7 @@ import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Manages post-quantum ML-KEM-768 and ML-DSA-65 key pairs.
+ * Manages post-quantum ML-KEM-768 and Dilithium3 key pairs.
  *
  * Keys are persisted in [SecureStorage] (AES-256-GCM encrypted via Android
  * KeyStore) and cached in memory for the process lifetime. All public
@@ -41,7 +41,7 @@ object SecureKeyManager {
     private const val BACKUP_PASSWORD_LENGTH = 16
 
     /**
-     * Ensures both ML-KEM and ML-DSA key pairs exist, loading from
+     * Ensures both ML-KEM and Dilithium3 key pairs exist, loading from
      * [SecureStorage] or generating fresh ones on first run.
      * Thread-safe: double-checked locking with [initLock].
      */
@@ -81,7 +81,7 @@ object SecureKeyManager {
     fun getKemPrivateKey(): ByteArray = (kemKeyPair?.privateEncoded
         ?: throw IllegalStateException("Key pair not generated")).clone()
 
-    /** Returns a **copy** of the ML-DSA-65 public key (X509-encoded). */
+    /** Returns a **copy** of the Dilithium3 public key (X509-encoded). */
     fun getDsaPublicKey(): ByteArray = (dsaKeyPair?.publicEncoded
         ?: throw IllegalStateException("DSA key pair not generated")).clone()
 
@@ -123,7 +123,7 @@ object SecureKeyManager {
         }
     }
 
-    /** Signs [data] with the ML-DSA-65 private key. */
+    /** Signs [data] with the Dilithium3 private key. */
     fun signDsa(data: ByteArray): ByteArray {
         val priv = dsaKeyPair?.privateEncoded?.clone()
             ?: throw IllegalStateException("DSA key pair not generated")
@@ -134,12 +134,12 @@ object SecureKeyManager {
         }
     }
 
-    /** Verifies an ML-DSA-65 [signature] over [data] using [publicKey]. */
+    /** Verifies a Dilithium3 [signature] over [data] using [publicKey]. */
     fun verifyDsa(publicKey: ByteArray, data: ByteArray, signature: ByteArray): Boolean =
         PqcCrypto.verifyMlDsa65(publicKey, data, signature)
 
     /**
-     * Exports the ML-KEM and ML-DSA private keys as an encrypted backup file.
+     * Exports the ML-KEM and Dilithium3 private keys as an encrypted backup file.
      * The user-selected location is used via [ACTION_OPEN_DOCUMENT_TREE].
      * Returns the backup password (16 chars) that must be shown to the user.
      */
@@ -154,9 +154,9 @@ object SecureKeyManager {
         val kemPub = secure.getBytes(SecureStorage.KEY_KEM_PUBLIC)
             ?: throw IllegalStateException("No ML-KEM public key to export")
         val dsaPriv = secure.getBytes(SecureStorage.KEY_DSA_PRIVATE)
-            ?: throw IllegalStateException("No ML-DSA private key to export")
+            ?: throw IllegalStateException("No Dilithium3 private key to export")
         val dsaPub = secure.getBytes(SecureStorage.KEY_DSA_PUBLIC)
-            ?: throw IllegalStateException("No ML-DSA public key to export")
+            ?: throw IllegalStateException("No Dilithium3 public key to export")
 
         val aesKey = argon2DeriveKey(password, salt)
 
