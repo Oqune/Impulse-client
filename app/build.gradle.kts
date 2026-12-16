@@ -82,12 +82,12 @@ android {
             useLegacyPackaging = true
         }
         resources {
-            // BouncyCastle may ship overlapping license files.
-            excludes += "/META-INF/DEPENDENCIES"
-            excludes += "/META-INF/LICENSE.md"
-            excludes += "/META-INF/LICENSE-notice.md"
-            excludes += "/META-INF/LICENSE.txt"
-            excludes += "/META-INF/NOTICE.txt"
+            // Preserve overlapping dependency notices in the APK.
+            merges += "/META-INF/DEPENDENCIES"
+            merges += "/META-INF/LICENSE.md"
+            merges += "/META-INF/LICENSE-notice.md"
+            merges += "/META-INF/LICENSE.txt"
+            merges += "/META-INF/NOTICE.txt"
             excludes += "/META-INF/INDEX.LIST"
         }
     }

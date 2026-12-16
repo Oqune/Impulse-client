@@ -47,3 +47,9 @@ scan_test.log
 .idea/shelf/  
 *.log  
 docs/superpowers/  
+
+# Local experiments and compiled stubs
+/app/libs/*.jar.bak
+/app/libs/stub-classes/
+*.class
+__pycache__/

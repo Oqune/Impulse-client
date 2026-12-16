@@ -1,0 +1,204 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=24mm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,booktabs,microtype}
+\usepackage[colorlinks,urlcolor=blue,citecolor=blue]{hyperref}
+\newtheorem{theorem}{Theorem}
+\newcommand{\Bad}{\mathcal B}
+\newcommand{\E}{\mathbb E}
+\newcommand{\eps}{\varepsilon}
+\title{A shared rounding variable sharpens adaptive\\correctness bounds for ML-KEM's K-PKE}
+\author{Pilot research note}
+\date{16 December 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+We refine the last step of Stehl\'e's analysis of K-PKE by evaluating the
+union of two sufficient-window violations on the same encryption coins.
+This recovers at least 0.90 bits in the reported adaptive correctness
+exponents across all three parameter sets. The argument uses existing
+distributional estimates once per coefficient. We give an exact integer
+calculation of the new ideal term and a partial Lean 4 verification.
+\end{abstract}
+
+\section{Experiment and claim}
+We use the independent-sampling experiment of \cite[Fig.~1 and Sec.~2.2]{S}.
+Let $q=3329$, $n=256$, $R=\mathbb Z_q[X]/(X^n+1)$.
+A uniform matrix $A\in R^{k\times k}$ and independent vectors $s,e\in R^k$
+give $t=As+e$. Encryption uses fresh independent $r,e_1\in R^k,e_2\in R$.
+Coefficients of $s,e,r$ follow $B_{\eta_1}$, the sum of $\eta_1$
+independent differences of fair bits. Coefficients of $e_1,e_2$ follow $B_2$.
+All draws are independent. For keys $K$ and encryption coins $W$, put
+\[
+ \delta_*=\E_K\max_{m\in\{0,1\}^n}\Pr_W[\mathrm{Dec}(\mathrm{Enc}(m;W))\ne m\mid K].
+\]
+The message can depend on the key pair. The probability inside the
+maximum averages over fresh coins.
+
+\begin{theorem}
+Under the estimates of \cite[Lemmas 6--8 and Table 3]{S}, the following
+bounds hold. Entries $h$ in the last two columns mean $\delta_*\le 2^{-h}$.
+\end{theorem}
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+Parameter set & $(k,\eta_1,d_u,d_v)$ & \cite[Table 3]{S} & This note\\
+\midrule
+ML-KEM-512 & $(2,3,10,4)$ & 137.93 & 138.86\\
+ML-KEM-768 & $(3,2,10,4)$ & 163.86 & 164.78\\
+ML-KEM-1024 & $(4,2,11,5)$ & 173.96 & 174.87\\
+\bottomrule
+\end{tabular}
+\end{center}
+These are upper bounds for the underlying encryption scheme.
+The fixed-message bounds of \cite{S} remain stronger for their own experiment.
+The result makes no claim about a change in attack cost or an observed
+decapsulation failure rate.
+
+\newpage
+\section{Proof}
+Write $c_d(x)$ for the centered residue of
+$\mathrm{Decompress}_d(\mathrm{Compress}_d(x))-x$. Compression rounds
+$2^dx/q$ to the nearest integer modulo $2^d$ and decompression rounds
+$qy/2^d$, with ties rounded up. Define $u=A^Tr+e_1$ and
+$\bar v=t^Tr+e_2$. For any coefficient $i$, the pair
+\[
+ p_i=(N_i,\bar v_i),\qquad N=e^Tr+e_2-s^T(e_1+c_{d_u}(u))
+\]
+is independent of the choice of message in the sense that it is the
+same function of keys and coins for all messages. Here $N$ uses integer
+negacyclic products with small centered inputs, before reduction modulo $q$.
+With $D_0=[-832,832]$, $D_1=[-832,831]$, let
+\[
+ \Bad_b=\{(z,x):z+c_{d_v}(x+1665b)\notin D_b\},\qquad
+ \Bad=\Bad_0\cup\Bad_1 .
+\]
+By \cite[Lemmas 2--3]{S}, an incorrect bit implies $p_i\in\Bad_{m_i}$.
+A window violation can overcount a failure because of modular wraparound.
+For every fixed key, coupling all messages on the same $W$ yields
+\[
+ \max_m\Pr_W[\mathrm{failure}\mid K,m]
+ \le \Pr_W[\exists i:p_i\in\Bad\mid K]
+ \le \sum_{i<n}\Pr_W[p_i\in\Bad\mid K].
+\]
+The right side contains no selected bit. We may now average over keys.
+In particular, no distributional approximation conditioned on a
+specific key or an adaptively chosen bit is required.
+
+Let $U$ be uniform modulo $q$ and independent of
+\[
+ Z=\sum_{j=1}^{kn}\big(E_jR_j-S_j(E'_j+C_j)\big)+E_2 .
+\]
+Here $E_j,R_j,S_j\sim B_{\eta_1}$, $E'_j,E_2\sim B_2$, and each $C_j$
+is the error $c_{d_u}$ of a fresh uniform residue. All variables in
+this expression are independent. Put $J=\Pr[(Z,U)\in\Bad]$.
+For $r$ with at most one common zero NTT slot, Lemma 6 of \cite{S}
+bounds the difference in probability of \emph{any} event by half the
+stated $\ell_1$ error, hence applies directly to $\Bad$. Averaging
+as in the proof of Theorem 1 there, the ideal contribution over those
+$r$ is at most $J$ by extending the sum to all $r$. The two error terms
+are $\eps_0+\eps_1$ by Lemma 7. For two or more zero slots, equation
+(13) of \cite{S} already bounds the union by $|N_i|\ge\theta$.
+Lemma 8 and the same norm split therefore contribute at most
+$\eps_{\ge2}(T_0)$. With exactly the definitions of \cite[Sec.~3.5]{S},
+\[
+ \boxed{\delta_*\le 256(J+\eps)},\qquad
+ \eps=\eps_0+\eps_1+\eps_{\ge2}(T_0).
+\]
+This uses a single error budget per coefficient. It remains to evaluate $J$.
+
+\newpage
+\section{Exact evaluation and checks}
+For each $x$ put $c=c_{d_v}(x)$, $d=c_{d_v}(x+1665)$ and
+\[
+ A_x=\min(833-c,832-d),\qquad B_x=\min(833+c,833+d).
+\]
+For integer $z$ the union is exactly $z\ge A_x$ or $-z\ge B_x$.
+These events are disjoint since $|c|,|d|\le104$. The law of $Z$ is
+symmetric because $S_j$ is symmetric and independent of $E'_j+C_j$,
+even if the rounding error itself is asymmetric. Thus with $T(t)=\Pr[Z\ge t]$,
+\[
+ J=q^{-1}\sum_{x=0}^{q-1}\big(T(A_x)+T(B_x)\big).
+\]
+Using independent uniforms for $c$ and $d$ would change this expression.
+The following intermediate values are diagnostic logarithms only.
+\begin{center}
+\begin{tabular}{lrrr}
+\toprule
+ & $-\log_2 J$ & upper bound on $\eps$ from \cite{S}
+ & $-\log_2(256(J+\eps_{\rm up}))$\\
+\midrule
+512 &146.866781&$2^{-155.69}$&138.863600\\
+768 &172.922252&$2^{-176.26}$&164.786180\\
+1024&182.872596&$2^{-237.68}$&174.872596\\
+\bottomrule
+\end{tabular}
+\end{center}
+The exact script uses integer counts $\binom{2\eta}{i+\eta}$ for $B_\eta$
+and enumerates all $q$ residues for each rounding law. Let $P$ encode
+the counts of a single summand in parentheses shifted to start at zero.
+For $M=kn$ and $b_j=[X^j]P^M$, differentiation gives $b_0=P_0^M$ and
+\[
+ jP_0b_j=\sum_{i=1}^{\min(j,\deg P)}((M+1)i-j)P_i b_{j-i}.
+\]
+After restoring the shift and adding $E_2$, the script uses the two tails
+above. All queried indices before adding $E_2$ are between 726 and 939.
+For each exponent $h/100$ the least integer $a$ with
+$a^{100}\ge 2^{40000-h}$ gives the enclosure
+$(a-1)2^{-400}<2^{-h/100}\le a2^{-400}$.
+Using the upper endpoint for $\eps$ and lower endpoint for the claimed
+bound proves the three inequalities by rational comparison. \hfill$\square$
+
+\paragraph{Reproduction.}
+Run \texttt{python3 adaptive.py} (standard library, assertions enabled).
+The optional \texttt{python3 crosscheck.py} uses NumPy and repeated direct
+convolution, then counts violations for both bits without the minimum
+formula. It agrees to twelve decimal places in the ideal exponents.
+Run \texttt{lean Adaptive.lean} with Lean 4.8.0 for the union identity,
+disjointness and the finite count bound. The imported estimates,
+probability argument and arithmetic certificate remain outside Lean.
+
+\newpage
+\section{Interpretation and limits}
+The saving has two sources. First, the two errors are evaluated at
+inputs separated by 1665, close to half the modulus. The rounding errors
+share the same base residue. Counting their window violations separately
+counts most of the same tail twice. Second, the distributional error is
+charged only once. The result requires no independence between coefficient
+failures. A direct replacement of the key-dependent maximum by the larger
+of two unconditional probabilities would in general be invalid.
+
+\paragraph{What can be improved using only a marginal law?}
+For a single coefficient and arbitrary joint laws with given marginal
+$P$ of $p$, the largest possible value of
+$\E_K\max_b\Pr[p\in\Bad_b\mid K]$ is exactly $P(\Bad)$.
+The upper bound follows from containment. Equality is attained in the
+abstract class by taking $K=p$ and revealing the sample to the selector.
+This example is not a K-PKE key distribution. It shows why a further
+improvement of this step requires information on the conditional law
+or additional structural restrictions. Neither the coefficient union
+bound nor the sufficient windows are claimed optimal.
+
+\paragraph{Scope and priority.}
+The experiment follows the random-oracle sampling simplification in
+\cite{S}, which omits a seed collision of probability $2^{-256}$.
+A coupling with that exceptional event charged in full adds at most
+$2^{-256}$ when the same sampling argument applies.
+No claim is made for a fixed deterministic SHAKE function.
+The numerical estimates of \cite[Table 3]{S} are taken as published
+inputs, not independently re-certified. A separate public report
+\cite{gcy} gives an adaptive 512 exponent of 138.0355 in its stated
+model. Our comparison table uses the common baseline of \cite{S}.
+The union inequality is elementary. The potential contribution is its
+application before the distributional comparison and the resulting
+three numerical bounds. A targeted search did not establish priority.
+This note has not been peer reviewed.
+
+\begin{thebibliography}{9}
+\bibitem{S} D. Stehl\'e. \emph{ML-KEM's Failure Probability is Tiny,
+Provably}. IACR ePrint 2026/3104, 2026.
+\href{https://opencryptology.org/2026/3104.pdf}{Full paper}.
+\bibitem{gcy} Go Check Yourself. \emph{ML-KEM-512: Decryption-Failure
+Bound}, public report, December 2026.
+\href{https://gocheckyourself.org/reports/mlkem-512-dfr/}{Report}.
+\end{thebibliography}
+\end{document}

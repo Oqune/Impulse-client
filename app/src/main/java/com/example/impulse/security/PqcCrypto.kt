@@ -18,30 +18,15 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import javax.security.auth.DestroyFailedException
 
 /**
  * Post-quantum end-to-end encryption layer.
  *
- *  - ML-KEM-768 (the NIST-standardised Kyber parameter set) key generation,
- *    provided by BouncyCastle's **PQC** provider (`BouncyCastlePQCProvider`).
- *
- *    IMPORTANT: BouncyCastle ships its PQC algorithms (Kyber / ML-KEM) only in
- *    the Java 9+ multi-release entries of the `bcprov` jar. On Android's ART
- *    runtime (Java 17 desugaring) the algorithms are reachable **only** through
- *    the dedicated `BouncyCastlePQCProvider` instance — the generic
- *    `BouncyCastleProvider` does NOT register them. We therefore add
- *    `BouncyCastlePQCProvider` explicitly and always pass it as the provider.
- *
- *    Key generation uses algorithm **"Kyber"** with [KyberParameterSpec.kyber768].
- *
- *  - Each recipient gets a unique shared secret via ML-KEM encapsulation;
- *    the server only relays pubkeys, there is no shared group key.
- *
- *  - Sender authentication: every message is signed with **ML-DSA-65**
- *    (Dilithium3, NIST-standardised post-quantum signature) so receivers can
- *    verify the sender with PQ security.
- *
- *  - Message encryption: AES-256-GCM (authenticated, randomised IV per message).
+ * Wire v3 uses BCPQC's Kyber alias for ML-KEM-768 and the legacy
+ * Dilithium3 signature API. The historical MlDsa65 method names are
+ * retained for callers. They do not indicate FIPS 204 conformance.
+ * Each recipient gets a separate shared secret for AES-256-GCM.
  */
 object PqcCrypto {
 
@@ -75,7 +60,7 @@ object PqcCrypto {
         kf.generatePublic(X509EncodedKeySpec(key))
     }
 
-    /** Validates that [key] is a valid X509-encoded ML-DSA-65 public key. Throws on invalid. */
+    /** Validates that [key] is a valid X509-encoded Dilithium3 public key. Throws on invalid. */
     fun validateDsaPublicKey(key: ByteArray) {
         val kf = KeyFactory.getInstance("Dilithium", PQC_PROVIDER)
         kf.generatePublic(X509EncodedKeySpec(key))
@@ -113,14 +98,26 @@ object PqcCrypto {
         val kg = KeyGenerator.getInstance("Kyber", PQC_PROVIDER)
         kg.init(KEMGenerateSpec(pub, "AES"), secureRandom)
         val sk = kg.generateKey() as SecretKeyWithEncapsulation
-        val rawSecret = sk.encoded
-        val sharedSecret = rawSecret.copyOf()
-        val encapsulation = sk.encapsulation
-        rawSecret.fill(0)
+        return withKemSecret(sk) { raw -> sk.encapsulation to raw.copyOf() }
+    }
+
+    /** The caller owns any returned copy. Never return the temporary array. */
+    internal inline fun <T> withKemSecret(key: SecretKey, use: (ByteArray) -> T): T {
         try {
-            sk.destroy()
-        } catch (_: Exception) {}
-        return Pair(encapsulation, sharedSecret)
+            val raw = key.encoded
+            try {
+                return use(raw)
+            } finally {
+                raw.fill(0)
+            }
+        } finally {
+            try {
+                key.destroy()
+            } catch (_: DestroyFailedException) {
+                // Some JCA providers cannot destroy their internal key object.
+                // The exported buffer has already been cleared.
+            }
+        }
     }
 
     /**
@@ -133,17 +130,11 @@ object PqcCrypto {
         val kg = KeyGenerator.getInstance("Kyber", PQC_PROVIDER)
         kg.init(KEMExtractSpec(priv, encapsulatedKey, "AES"), secureRandom)
         val sk = kg.generateKey() as SecretKeyWithEncapsulation
-        val rawSecret = sk.encoded
-        val sharedSecret = rawSecret.copyOf()
-        rawSecret.fill(0)
-        try {
-            sk.destroy()
-        } catch (_: Exception) {}
-        return sharedSecret
+        return withKemSecret(sk) { it.copyOf() }
     }
 
     // ------------------------------------------------------------------
-    // ML-DSA-65 (Dilithium3) signatures — NIST-standard post-quantum
+    // Legacy Dilithium3 signatures for
     // sender authentication of the inner envelope
     // ------------------------------------------------------------------
 
@@ -154,7 +145,7 @@ object PqcCrypto {
         val publicEncoded: ByteArray
     )
 
-    /** Generates an ML-DSA-65 signing key pair via BouncyCastle PQC. */
+    /** Generates a Dilithium3 signing key pair via BouncyCastle PQC. */
     fun generateMlDsa65KeyPair(): MlDsa65KeyPair {
         val kpg = KeyPairGenerator.getInstance("Dilithium", PQC_PROVIDER)
         kpg.initialize(DilithiumParameterSpec.dilithium3, secureRandom)
@@ -162,7 +153,7 @@ object PqcCrypto {
         return MlDsa65KeyPair(pair.private.encoded, pair.public.encoded)
     }
 
-    /** Signs [data] with the ML-DSA-65 private key (PKCS8-encoded). */
+    /** Signs [data] with the Dilithium3 private key (PKCS8-encoded). */
     fun signMlDsa65(privateEncoded: ByteArray, data: ByteArray): ByteArray {
         val kf = KeyFactory.getInstance("Dilithium", PQC_PROVIDER)
         val priv = kf.generatePrivate(PKCS8EncodedKeySpec(privateEncoded))
@@ -172,7 +163,7 @@ object PqcCrypto {
         return sig.sign()
     }
 
-    /** Verifies an ML-DSA-65 [signature] over [data] using the public key (X509). */
+    /** Verifies a Dilithium3 [signature] over [data] using the public key (X509). */
     fun verifyMlDsa65(publicEncoded: ByteArray, data: ByteArray, signature: ByteArray): Boolean {
         return try {
             val kf = KeyFactory.getInstance("Dilithium", PQC_PROVIDER)
@@ -214,7 +205,11 @@ object PqcCrypto {
     private fun toAesKey(key: ByteArray): SecretKey {
         val digest = java.security.MessageDigest.getInstance("SHA-256")
         val k = digest.digest(key) // normalise to exactly 32 bytes
-        return SecretKeySpec(k, "AES")
+        return try {
+            SecretKeySpec(k, "AES")
+        } finally {
+            k.fill(0)
+        }
     }
 
 }
