@@ -35,3 +35,11 @@ connection identity, backups, logs, pending messages and retry behavior.
 It uses Robolectric android-all for Android classes. The device UI, keystore,
 real QUIC sessions and release signing require separate tests. For full
 Android gates see the PR checks. No release is part of this change.
+
+Current v4 backups preserve both key pairs. Private export buffers and
+the import decryption key now have exception-path cleanup. The inner
+payload parser checks both lengths before copying secrets. The standalone
+JVM run passed 129 tests, including malformed input and a byte-for-byte
+layout check. This does not cover platform document pickers or Android
+KeyStore. Old v1 files without a matching public key still need a separate
+recovery and compatibility review before relying on them for restoration.

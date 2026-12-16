@@ -131,4 +131,22 @@ class KeyBackupTest {
         assertTrue("GCM ciphertext includes tag, so size >= plaintext size",
             encrypted.size >= plaintext.size)
     }
+
+    @Test
+    fun clearsPasswordOnInvalidParameters() {
+        val password = "temporary".toCharArray()
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            SecureKeyManager.pbkdf2(password, ByteArray(16), 0, 256)
+        }
+        assertTrue(password.all { it.code == 0 })
+    }
+
+    @Test
+    fun payloadLayoutRemainsLittleEndianAndExact() {
+        val bytes = SecureKeyManager.buildBackupPayload(byteArrayOf(7), byteArrayOf(8, 9))
+        assertArrayEquals(byteArrayOf(1, 0, 0, 0, 7, 2, 0, 0, 0, 8, 9), bytes)
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            SecureKeyManager.parseBackupPayload(bytes + byteArrayOf(0))
+        }
+    }
 }

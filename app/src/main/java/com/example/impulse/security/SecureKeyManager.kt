@@ -20,7 +20,7 @@ import javax.crypto.spec.SecretKeySpec
  * accessors return **defensive copies** so callers cannot mutate internal
  * key material.
  *
- * Backup export uses PBKDF2-HMAC-SHA256 (600k iterations) + AES-256-GCM
+ * Backup v4 export uses Argon2id + AES-256-GCM
  * with a random 16-character password displayed to the user.
  */
 object SecureKeyManager {
@@ -149,50 +149,59 @@ object SecureKeyManager {
         val iv = ByteArray(GCM_IV_LENGTH).also { secureRandom.nextBytes(it) }
 
         val secure = SecureStorage(context)
-        val kemPriv = secure.getBytes(SecureStorage.KEY_KEM_PRIVATE)
-            ?: throw IllegalStateException("No ML-KEM private key to export")
-        val kemPub = secure.getBytes(SecureStorage.KEY_KEM_PUBLIC)
-            ?: throw IllegalStateException("No ML-KEM public key to export")
-        val dsaPriv = secure.getBytes(SecureStorage.KEY_DSA_PRIVATE)
-            ?: throw IllegalStateException("No Dilithium3 private key to export")
-        val dsaPub = secure.getBytes(SecureStorage.KEY_DSA_PUBLIC)
-            ?: throw IllegalStateException("No Dilithium3 public key to export")
+        var kemPriv: ByteArray? = null
+        var kemPub: ByteArray? = null
+        var dsaPriv: ByteArray? = null
+        var dsaPub: ByteArray? = null
+        var aesKey: ByteArray? = null
+        var payload: ByteArray? = null
+        var encrypted: ByteArray? = null
+        var out: ByteArray? = null
+        try {
+            kemPriv = secure.getBytes(SecureStorage.KEY_KEM_PRIVATE)
+                ?: throw IllegalStateException("No ML-KEM private key to export")
+            kemPub = secure.getBytes(SecureStorage.KEY_KEM_PUBLIC)
+                ?: throw IllegalStateException("No ML-KEM public key to export")
+            dsaPriv = secure.getBytes(SecureStorage.KEY_DSA_PRIVATE)
+                ?: throw IllegalStateException("No Dilithium3 private key to export")
+            dsaPub = secure.getBytes(SecureStorage.KEY_DSA_PUBLIC)
+                ?: throw IllegalStateException("No Dilithium3 public key to export")
 
-        val aesKey = argon2DeriveKey(password, salt)
+            aesKey = argon2DeriveKey(password, salt)
 
-        val payload = buildBackupPayload(kemPriv, dsaPriv)
-        val encrypted = aesGcmEncrypt(aesKey, iv, payload)
+            payload = buildBackupPayload(kemPriv, dsaPriv)
+            encrypted = aesGcmEncrypt(aesKey, iv, payload)
 
-        val bytes = ByteArrayOutputStream()
-        bytes.write(BACKUP_VERSION.toInt())
-        bytes.write(salt)
-        bytes.write(iv)
-        bytes.write(intToLittleEndian(encrypted.size))
-        bytes.write(encrypted)
-        bytes.write(intToLittleEndian(kemPub.size))
-        bytes.write(kemPub)
-        bytes.write(intToLittleEndian(dsaPub.size))
-        bytes.write(dsaPub)
-        val out = bytes.toByteArray()
+            val bytes = ByteArrayOutputStream()
+            bytes.write(BACKUP_VERSION.toInt())
+            bytes.write(salt)
+            bytes.write(iv)
+            bytes.write(intToLittleEndian(encrypted.size))
+            bytes.write(encrypted)
+            bytes.write(intToLittleEndian(kemPub.size))
+            bytes.write(kemPub)
+            bytes.write(intToLittleEndian(dsaPub.size))
+            bytes.write(dsaPub)
+            out = bytes.toByteArray()
 
-        val resolver = context.contentResolver
-        val mimeType = "application/octet-stream"
-        val fileUri = android.provider.DocumentsContract.createDocument(
-            resolver, treeUri, mimeType, BACKUP_FILENAME
-        ) ?: throw IOException("Failed to create backup file")
-        resolver.openOutputStream(fileUri)?.use { it.write(out) }
-            ?: throw IOException("Failed to write backup file")
-
-        out.fill(0)
-        payload.fill(0)
-        kemPriv.fill(0)
-        kemPub.fill(0)
-        dsaPriv.fill(0)
-        dsaPub.fill(0)
-        encrypted.fill(0)
-        aesKey.fill(0)
-
-        return password
+            val resolver = context.contentResolver
+            val mimeType = "application/octet-stream"
+            val fileUri = android.provider.DocumentsContract.createDocument(
+                resolver, treeUri, mimeType, BACKUP_FILENAME
+            ) ?: throw IOException("Failed to create backup file")
+            resolver.openOutputStream(fileUri)?.use { it.write(out) }
+                ?: throw IOException("Failed to write backup file")
+            return password
+        } finally {
+            kemPriv?.fill(0)
+            kemPub?.fill(0)
+            dsaPriv?.fill(0)
+            dsaPub?.fill(0)
+            aesKey?.fill(0)
+            payload?.fill(0)
+            encrypted?.fill(0)
+            out?.fill(0)
+        }
     }
 
     fun importKeyBackup(context: Context, file: android.net.Uri, password: String): Boolean {
@@ -225,7 +234,12 @@ object SecureKeyManager {
         } else {
             pbkdf2(password.toCharArray(), salt, PBKDF2_ITERATIONS, AES_KEY_LENGTH)
         }
-        val decrypted = aesGcmDecrypt(aesKey, iv, encrypted)
+        val decrypted = try {
+            aesGcmDecrypt(aesKey, iv, encrypted)
+        } finally {
+            aesKey.fill(0)
+            encrypted.fill(0)
+        }
 
         var kemPriv: ByteArray? = null
         var kemPub: ByteArray? = null
@@ -262,6 +276,7 @@ object SecureKeyManager {
                     kemPub = bytes.copyOfRange(encKeyDataEnd + 4, encKeyDataEnd + 4 + pubLen)
                 } else {
                     val fresh = PqcCrypto.generateKeyPair()
+                    fresh.privateEncoded.fill(0)
                     kemPub = fresh.publicEncoded
                 }
                 val dsa = PqcCrypto.generateMlDsa65KeyPair()
@@ -288,8 +303,6 @@ object SecureKeyManager {
             dsaPriv?.fill(0)
             dsaPub?.fill(0)
             decrypted.fill(0)
-            encrypted.fill(0)
-            aesKey.fill(0)
         }
     }
 
@@ -317,17 +330,26 @@ object SecureKeyManager {
         val generator = org.bouncycastle.crypto.generators.Argon2BytesGenerator()
         generator.init(params)
         val output = ByteArray(32)
-        generator.generateBytes(password.toByteArray(Charsets.UTF_8), output, 0, output.size)
-        return output
+        val encoded = password.toByteArray(Charsets.UTF_8)
+        try {
+            generator.generateBytes(encoded, output, 0, output.size)
+            return output
+        } finally {
+            encoded.fill(0)
+        }
     }
 
     internal fun pbkdf2(password: CharArray, salt: ByteArray, iterations: Int, keyLengthBits: Int): ByteArray {
-        val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-        val spec = PBEKeySpec(password, salt, iterations, keyLengthBits)
-        val secret = factory.generateSecret(spec)
-        spec.clearPassword()
-        password.fill('\u0000')
-        return secret.encoded
+        try {
+            val spec = PBEKeySpec(password, salt, iterations, keyLengthBits)
+            try {
+                return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+            } finally {
+                spec.clearPassword()
+            }
+        } finally {
+            password.fill('\u0000')
+        }
     }
 
     private fun aesGcmEncrypt(key: ByteArray, iv: ByteArray, data: ByteArray): ByteArray {
@@ -362,12 +384,11 @@ object SecureKeyManager {
      * kemPrivLen(4) || kemPriv || dsaPrivLen(4) || dsaPriv.
      */
     internal fun buildBackupPayload(kemPriv: ByteArray, dsaPriv: ByteArray): ByteArray {
-        val buf = ByteArrayOutputStream()
-        buf.write(intToLittleEndian(kemPriv.size))
-        buf.write(kemPriv)
-        buf.write(intToLittleEndian(dsaPriv.size))
-        buf.write(dsaPriv)
-        return buf.toByteArray()
+        return java.nio.ByteBuffer.allocate(8 + kemPriv.size + dsaPriv.size)
+            .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            .putInt(kemPriv.size).put(kemPriv)
+            .putInt(dsaPriv.size).put(dsaPriv)
+            .array()
     }
 
     /**
@@ -375,20 +396,13 @@ object SecureKeyManager {
      * Throws on malformed input (bounds-checked).
      */
     internal fun parseBackupPayload(payload: ByteArray): Pair<ByteArray, ByteArray> {
-        var off = 0
-        require(off + 4 <= payload.size) { "Backup payload truncated" }
-        val kemPrivLen = intFromLittleEndian(payload, off)
-        off += 4
-        require(kemPrivLen >= 0 && off + kemPrivLen <= payload.size) { "Backup payload truncated" }
-        val kemPriv = payload.copyOfRange(off, off + kemPrivLen)
-        off += kemPrivLen
-        require(off + 4 <= payload.size) { "Backup payload truncated" }
-        val dsaPrivLen = intFromLittleEndian(payload, off)
-        off += 4
-        require(dsaPrivLen >= 0 && off + dsaPrivLen <= payload.size) { "Backup payload truncated" }
-        val dsaPriv = payload.copyOfRange(off, off + dsaPrivLen)
-        off += dsaPrivLen
-        require(off == payload.size) { "Backup payload has trailing bytes" }
-        return Pair(kemPriv, dsaPriv)
+        require(payload.size >= 8) { "Backup payload truncated" }
+        val kemSize = intFromLittleEndian(payload, 0)
+        require(kemSize in 0..(payload.size - 8)) { "Invalid KEM key length" }
+        val dsaOffset = 8 + kemSize
+        val dsaSize = intFromLittleEndian(payload, dsaOffset - 4)
+        require(dsaSize == payload.size - dsaOffset) { "Invalid signature key length" }
+        // Validate the entire layout before allocating either private key.
+        return payload.copyOfRange(4, dsaOffset - 4) to payload.copyOfRange(dsaOffset, payload.size)
     }
 }
